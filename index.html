@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Игровой автомат</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="overlay"></div>
+
+    <div class="inventory-top">
+        <div class="inventory-item">
+            <img src="img/bomb.png" alt="bomb">
+            <span id="bombCount">5</span>
+        </div>
+        <div class="inventory-item">
+            <img src="img/key.png" alt="key">
+            <span id="keyCount">3</span>
+        </div>
+        <div class="inventory-item">
+            <img src="img/heart.png" alt="heart">
+            <span id="heartCount">6</span>
+        </div>
+    </div>
+
+    <div class="inventory-bottom-right">
+        <div class="inventory-item">
+            <img src="img/pill.png" alt="pill">
+            <span id="pillCount">2</span>
+        </div>
+    </div>
+
+    <div class="machine-wrapper">
+        <div class="machine-container" id="machineContainer">
+            <img id="machineBase" src="img/machine_idle.png" alt="Автомат">
+            <img id="slot1" class="slot-icon" src="" alt="" style="display:none;">
+            <img id="slot2" class="slot-icon" src="" alt="" style="display:none;">
+            <img id="slot3" class="slot-icon" src="" alt="" style="display:none;">
+            <img id="dropIcon" class="drop-icon" src="" alt="" style="display:none;">
+        </div>
+
+        <div class="coins-display">
+            <img src="img/coin.png" alt="coin">
+            <span id="coinCount">10</span>
+        </div>
+
+        <div class="result-box" id="resultBox">
+            <span class="result-text" id="resultText"></span>
+        </div>
+    </div>
+
+    <script>
+        const COINS_START = 10;
+        const BOMBS_START = 5;
+        const KEYS_START = 3;
+        const HEARTS_START = 6;
+        const PILLS_START = 2;
+        const COOLDOWN_MS = 1500;
+        const BREAK_CHANCE = 2;
+        const REPAIR_TIME = 10 * 1000;
+
+        const MACHINE_IDLE = 'img/machine_idle.png';
+        const MACHINE_PULL_45 = 'img/machine_pull_45.png';
+        const MACHINE_PULL_90 = 'img/machine_pull_90.png';
+        const MACHINE_BROKEN = 'img/machine_broken.png';
+
+        const SLOT_ICONS = [
+            'img/icon_coin.png',
+            'img/icon_heart.png',
+            'img/icon_key.png',
+            'img/icon_fly.png',
+            'img/icon_bomb.png',
+            'img/icon_pill.png'
+        ];
+
+        const REWARDS = [
+            { name: 'Ничего', icon: '', drop: '', chance: 54 },
+            { name: '1 монета', icon: 'img/icon_coin.png', drop: 'img/coin.png', chance: 11.4 },
+            { name: '2 монеты', icon: 'img/icon_coin.png', drop: 'img/coin.png', chance: 5.7 },
+            { name: 'Сердце', icon: 'img/icon_heart.png', drop: 'img/heart.png', chance: 9.3 },
+            { name: 'Пилюля', icon: 'img/icon_pill.png', drop: 'img/pill.png', chance: 4.7 },
+            { name: 'Бомба', icon: 'img/icon_bomb.png', drop: 'img/bomb.png', chance: 4.7 },
+            { name: 'Ключ', icon: 'img/icon_key.png', drop: 'img/key.png', chance: 3.1 },
+            { name: 'Защита', icon: 'img/icon_fly.png', drop: 'img/fly.png', chance: 1.56 },
+            { name: 'Джекпот!', icon: 'img/icon_coin.png', drop: 'img/coin.png', chance: 0.47 }
+        ];
+
+        let coins = COINS_START;
+        let bombs = BOMBS_START;
+        let keys = KEYS_START;
+        let hearts = HEARTS_START;
+        let pills = PILLS_START;
+        let isSpinning = false;
+        let isBroken = false;
+        let breakTimer = null;
+        let countdownInterval = null;
+        let spinInterval = null;
+
+        const machineContainer = document.getElementById('machineContainer');
+        const machineBase = document.getElementById('machineBase');
+        const slot1 = document.getElementById('slot1');
+        const slot2 = document.getElementById('slot2');
+        const slot3 = document.getElementById('slot3');
+        const dropIcon = document.getElementById('dropIcon');
+        const coinDisplay = document.getElementById('coinCount');
+        const bombDisplay = document.getElementById('bombCount');
+        const keyDisplay = document.getElementById('keyCount');
+        const heartDisplay = document.getElementById('heartCount');
+        const pillDisplay = document.getElementById('pillCount');
+        const resultText = document.getElementById('resultText');
+
+        function getRandomReward() {
+            const rand = Math.random() * 100;
+            let cum = 0;
+            for (const r of REWARDS) {
+                cum += r.chance;
+                if (rand <= cum) return r;
+            }
+            return REWARDS[0];
+        }
+
+        function getRandomIcon() {
+            return SLOT_ICONS[Math.floor(Math.random() * SLOT_ICONS.length)];
+        }
+
+        function getRandomCombination() {
+            const icons = [];
+            for (let i = 0; i < 3; i++) {
+                icons.push(getRandomIcon());
+            }
+            return icons;
+        }
+
+        function updateUI() {
+            coinDisplay.textContent = coins;
+            bombDisplay.textContent = bombs;
+            keyDisplay.textContent = keys;
+            heartDisplay.textContent = hearts;
+            pillDisplay.textContent = pills;
+        }
+
+        function breakMachine() {
+            isBroken = true;
+            machineBase.src = MACHINE_BROKEN;
+            machineBase.classList.add('broken');
+            slot1.style.display = 'none';
+            slot2.style.display = 'none';
+            slot3.style.display = 'none';
+            dropIcon.style.display = 'none';
+            resultText.textContent = '💥 Взрыв!';
+            breakTimer = Date.now() + REPAIR_TIME;
+            localStorage.setItem('breakTimer', breakTimer);
+            startCountdown();
+            setTimeout(() => { repairMachine(); }, REPAIR_TIME);
+        }
+
+        function repairMachine() {
+            isBroken = false;
+            machineBase.src = MACHINE_IDLE;
+            machineBase.classList.remove('broken');
+            resultText.textContent = 'Починен!';
+            localStorage.removeItem('breakTimer');
+            if (countdownInterval) {
+                clearInterval(countdownInterval);
+                countdownInterval = null;
+            }
+            setTimeout(() => {
+                if (!isSpinning) {
+                    resultText.textContent = '';
+                }
+            }, 2000);
+        }
+
+        function startCountdown() {
+            if (countdownInterval) clearInterval(countdownInterval);
+            countdownInterval = setInterval(() => {
+                const now = Date.now();
+                const timeLeft = breakTimer - now;
+                if (timeLeft <= 0) {
+                    clearInterval(countdownInterval);
+                    countdownInterval = null;
+                    return;
+                }
+                const seconds = Math.floor(timeLeft / 1000);
+                resultText.textContent = `⏳ ${seconds}с`;
+            }, 1000);
+        }
+
+        function checkBrokenState() {
+            const savedTimer = localStorage.getItem('breakTimer');
+            if (savedTimer) {
+                const timeLeft = parseInt(savedTimer) - Date.now();
+                if (timeLeft > 0) {
+                    isBroken = true;
+                    machineBase.src = MACHINE_BROKEN;
+                    machineBase.classList.add('broken');
+                    breakTimer = parseInt(savedTimer);
+                    startCountdown();
+                    setTimeout(() => { repairMachine(); }, timeLeft);
+                } else {
+                    localStorage.removeItem('breakTimer');
+                }
+            }
+        }
+
+        function animateMachinePull() {
+            return new Promise((resolve) => {
+                machineBase.src = MACHINE_PULL_45;
+                setTimeout(() => {
+                    machineBase.src = MACHINE_PULL_90;
+                    setTimeout(() => {
+                        machineBase.src = MACHINE_IDLE;
+                        resolve();
+                    }, 150);
+                }, 150);
+            });
+        }
+
+        function animateSlots(callback) {
+            let count = 0;
+            const maxSteps = 14;
+            slot1.style.display = 'block';
+            slot2.style.display = 'block';
+            slot3.style.display = 'block';
+            dropIcon.style.display = 'none';
+
+            machineContainer.classList.add('shake');
+
+            spinInterval = setInterval(() => {
+                if (count >= maxSteps) {
+                    clearInterval(spinInterval);
+                    spinInterval = null;
+                    machineContainer.classList.remove('shake');
+                    callback();
+                    return;
+                }
+                slot1.src = getRandomIcon();
+                slot2.src = getRandomIcon();
+                slot3.src = getRandomIcon();
+                slot1.style.display = 'block';
+                slot2.style.display = 'block';
+                slot3.style.display = 'block';
+                count++;
+            }, 90);
+        }
+
+        function spin() {
+            if (isBroken) {
+                resultText.textContent = 'Сломан!';
+                return;
+            }
+            if (coins <= 0) {
+                resultText.textContent = 'No money';
+                return;
+            }
+            if (isSpinning) return;
+
+            isSpinning = true;
+            machineBase.style.pointerEvents = 'none';
+            coins--;
+            updateUI();
+            resultText.textContent = '';
+
+            slot1.style.display = 'none';
+            slot2.style.display = 'none';
+            slot3.style.display = 'none';
+            dropIcon.style.display = 'none';
+
+            animateMachinePull().then(() => {
+                animateSlots(() => {
+                    if (Math.random() * 100 < BREAK_CHANCE) {
+                        breakMachine();
+                        isSpinning = false;
+                        machineBase.style.pointerEvents = 'auto';
+                        updateUI();
+                        return;
+                    }
+
+                    const reward = getRandomReward();
+
+                    if (reward.name === '1 монета') {
+                        coins++;
+                    } else if (reward.name === '2 монеты') {
+                        coins += 2;
+                    } else if (reward.name === 'Бомба') {
+                        bombs++;
+                    } else if (reward.name === 'Ключ') {
+                        keys++;
+                    } else if (reward.name === 'Сердце') {
+                        hearts++;
+                    } else if (reward.name === 'Пилюля') {
+                        pills++;
+                    } else if (reward.name === 'Джекпот!') {
+                        coins++;
+                    }
+                    updateUI();
+
+                    if (reward.drop) {
+                        dropIcon.src = reward.drop;
+                        dropIcon.style.display = 'block';
+                        slot1.src = reward.icon;
+                        slot2.src = reward.icon;
+                        slot3.src = reward.icon;
+                        slot1.style.display = 'block';
+                        slot2.style.display = 'block';
+                        slot3.style.display = 'block';
+                        resultText.textContent = '';
+                    } else {
+                        const combo = getRandomCombination();
+                        slot1.src = combo[0];
+                        slot2.src = combo[1];
+                        slot3.src = combo[2];
+                        slot1.style.display = 'block';
+                        slot2.style.display = 'block';
+                        slot3.style.display = 'block';
+                        dropIcon.style.display = 'none';
+                        resultText.textContent = '';
+                    }
+
+                    isSpinning = false;
+                    machineBase.style.pointerEvents = 'auto';
+                });
+            });
+        }
+
+        setInterval(() => {
+            if (coins < 30) {
+                coins++;
+                updateUI();
+            }
+        }, 10000);
+
+        machineBase.addEventListener('click', spin);
+        checkBrokenState();
+        updateUI();
+        slot1.style.display = 'none';
+        slot2.style.display = 'none';
+        slot3.style.display = 'none';
+        dropIcon.style.display = 'none';
+        resultText.textContent = '';
+    </script>
+</body>
+</html>

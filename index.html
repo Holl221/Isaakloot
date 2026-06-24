@@ -71,7 +71,7 @@
             'img/icon_key.png',
             'img/icon_fly.png',
             'img/icon_bomb.png',
-            'img/icon_pill.png'
+            'img/pill.png'
         ];
 
         const REWARDS = [
@@ -79,18 +79,37 @@
             { name: '1 монета', icon: 'img/icon_coin.png', drop: 'img/coin.png', chance: 11.4 },
             { name: '2 монеты', icon: 'img/icon_coin.png', drop: 'img/coin.png', chance: 5.7 },
             { name: 'Сердце', icon: 'img/icon_heart.png', drop: 'img/heart.png', chance: 9.3 },
-            { name: 'Пилюля', icon: 'img/icon_pill.png', drop: 'img/pill.png', chance: 4.7 },
+            { name: 'Пилюля', icon: 'img/pill.png', drop: 'img/pill.png', chance: 4.7 },
             { name: 'Бомба', icon: 'img/icon_bomb.png', drop: 'img/bomb.png', chance: 4.7 },
             { name: 'Ключ', icon: 'img/icon_key.png', drop: 'img/key.png', chance: 3.1 },
             { name: 'Защита', icon: 'img/icon_fly.png', drop: 'img/fly.png', chance: 1.56 },
             { name: 'Джекпот!', icon: 'img/icon_coin.png', drop: 'img/coin.png', chance: 0.47 }
         ];
 
-        let coins = COINS_START;
-        let bombs = BOMBS_START;
-        let keys = KEYS_START;
-        let hearts = HEARTS_START;
-        let pills = PILLS_START;
+        function loadState() {
+            const saved = localStorage.getItem('isaacSlotState');
+            if (saved) {
+                const data = JSON.parse(saved);
+                coins = data.coins ?? COINS_START;
+                bombs = data.bombs ?? BOMBS_START;
+                keys = data.keys ?? KEYS_START;
+                hearts = data.hearts ?? HEARTS_START;
+                pills = data.pills ?? PILLS_START;
+            } else {
+                coins = COINS_START;
+                bombs = BOMBS_START;
+                keys = KEYS_START;
+                hearts = HEARTS_START;
+                pills = PILLS_START;
+            }
+        }
+
+        function saveState() {
+            const data = { coins, bombs, keys, hearts, pills };
+            localStorage.setItem('isaacSlotState', JSON.stringify(data));
+        }
+
+        let coins, bombs, keys, hearts, pills;
         let isSpinning = false;
         let isBroken = false;
         let breakTimer = null;
@@ -109,6 +128,9 @@
         const heartDisplay = document.getElementById('heartCount');
         const pillDisplay = document.getElementById('pillCount');
         const resultText = document.getElementById('resultText');
+
+        loadState();
+        updateUI();
 
         function getRandomReward() {
             const rand = Math.random() * 100;
@@ -138,6 +160,7 @@
             keyDisplay.textContent = keys;
             heartDisplay.textContent = hearts;
             pillDisplay.textContent = pills;
+            saveState();
         }
 
         function breakMachine() {
